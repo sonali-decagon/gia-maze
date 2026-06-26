@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gia's Maze Game 🌸</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #fef9f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; padding: 1rem 0 2rem; }
+  h1 { text-align: center; font-size: 22px; font-weight: 600; color: #c2185b; margin-bottom: 4px; }
+  .subtitle { text-align: center; font-size: 13px; color: #888; margin-bottom: 1.5rem; }
+  .levels-wrap { display: flex; flex-direction: column; align-items: center; gap: 2rem; }
+  .level-block { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 100%; }
+  .level-title { font-size: 20px; font-weight: 600; letter-spacing: 0.5px; }
+  .status-msg { font-size: 15px; font-weight: 500; color: #333; min-height: 22px; text-align: center; padding: 0 1rem; }
+  .hud { display: flex; gap: 20px; align-items: center; font-size: 14px; color: #555; }
+  canvas { border: 2px solid #ccc; border-radius: 12px; display: block; max-width: 100%; touch-action: none; }
+  .controls-hint { font-size: 12px; color: #aaa; text-align: center; }
+  .restart-btn { font-size: 14px; padding: 8px 20px; border: 1.5px solid #c2185b; color: #c2185b; background: #fff; border-radius: 8px; cursor: pointer; display: none; }
+  .restart-btn:active { background: #fce4ec; }
+  .start-btn { font-size: 18px; padding: 12px 32px; border: none; background: #c2185b; color: #fff; border-radius: 12px; cursor: pointer; font-weight: 600; letter-spacing: 0.5px; }
+  .start-btn:active { background: #ad1457; }
+  .start-overlay { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; width: 504px; max-width: 100%; height: 504px; background: #fef3dc; border: 2px solid #ccc; border-radius: 12px; }
+  .divider { width: 80%; height: 1px; background: #e0d0c0; }
+</style>
+</head>
+<body>
+
+<h1>🌸 Gia's Maze Adventure 🐉</h1>
+<p class="subtitle">Collect the flower, then escape before the dragon gets you!</p>
+
+<div class="levels-wrap" id="levels-wrap"></div>
+
+<script>
+(function() {
+  const TILE = 56, COLS = 9, ROWS = 9;
+  const MAZE = [
+    [1,1,1,1,1,1,1,1,1],
+    [1,0,0,0,1,0,0,0,1],
+    [1,0,1,0,1,0,1,0,1],
+    [1,0,1,0,0,0,1,0,1],
+    [1,0,1,1,1,0,1,0,1],
+    [1,0,0,0,0,0,0,0,1],
+    [1,1,1,0,1,1,0,1,1],
+    [1,0,0,0,1,0,0,0,1],
+    [1,1,1,1,1,1,1,1,1],
+  ];
+  const EXIT = {c:7, r:7};
+  const FLOWER_POS = {c:7, r:1};
+  const LEVELS = [
+    { label: 'Easy',   speed: 50, color: '#2e7d32' },
+    { label: 'Medium', speed: 40, color: '#e65100' },
+    { label: 'Hard',   speed: 32, color: '#b71c1c' },
+  ];
+
+  const wrap = document.getElementById('levels-wrap');
+
+  function isWall(c, r) {
+    if (r < 0 || r >= ROWS || c < 0 || c >= COLS) return true;
+    return MAZE[r][c] === 1;
+  }
+
+  function bfs(from, to) {
+    const visited = {}, queue = [{c:from.c, r:from.r, path:[]}];
+    const key = (c,r) => c+','+r;
+    visited[key(from.c,from.r)] = true;
+    const dirs = [{dc:0,dr:-1},{dc:0,dr:1},{dc:-1,dr:0},{dc:1,dr:0}];
+    while (queue.length) {
+      const cur = queue.shift();
+      if (cur.c===to.c && cur.r===to.r) return cur.path;
+      for (const d of dirs) {
+        const nc=cur.c+d.dc, nr=cur.r+d.dr, k=key(nc,nr);
+        if (!isWall(nc,nr) && !visited[k]) { visited[k]=true; queue.push({c:nc,r:nr,path:[...cur.path,d]}); }
+      }
+    }
+    return [];
+  }
+
+  function drawGia(ctx, cx, cy, hasFlower) {
+    ctx.fillStyle='rgba(0,0,0,0.15)';
+    ctx.beginPath(); ctx.ellipse(cx,cy+18,12,4,0,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle='#e91e8c';
+    ctx.beginPath(); ctx.roundRect(cx-11,cy-2,22,20,4); ctx.fill();
+    ctx.fillStyle='#ff80cb';
+    ctx.beginPath(); ctx.moveTo(cx-11,cy-2); ctx.lineTo(cx+11,cy-2); ctx.lineTo(cx+14,cy+6); ctx.lineTo(cx-11,cy+6); ctx.fill();
+    ctx.fillStyle='#c2693a'; ctx.fillRect(cx-8,cy+17,6,8); ctx.fillRect(cx+2,cy+17,6,8);
+    ctx.fillStyle='#c47a45'; ctx.beginPath(); ctx.arc(cx,cy-12,13,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle='#1a1a1a';
+    ctx.beginPath(); ctx.arc(cx,cy-16,13,Math.PI,0); ctx.fill();
+    ctx.fillRect(cx-13,cy-24,26,10);
+    ctx.beginPath(); ctx.arc(cx+13,cy-14,4,0,Math.PI*2); ctx.fill();
+    ctx.fillRect(cx-14,cy-18,5,16); ctx.fillRect(cx+9,cy-18,5,22);
+    ctx.fillStyle='#e91e8c'; ctx.beginPath(); ctx.arc(cx+11,cy+6,3,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle='#1a0a00';
+    ctx.beginPath(); ctx.arc(cx-4,cy-13,2.5,0,Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(cx+4,cy-13,2.5,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle='#fff';
+    ctx.beginPath(); ctx.arc(cx-3,cy-14,0.9,0,Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(cx+5,cy-14,0.9,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle='#e53935'; ctx.beginPath(); ctx.arc(cx,cy-20,1.8,0,Math.PI*2); ctx.fill();
+    ctx.strokeStyle='#8B4513'; ctx.lineWidth=1.5;
+    ctx.beginPath(); ctx.arc(cx,cy-9,4,0.2,Math.PI-0.2); ctx.stroke();
+    ctx.font='bold 11px sans-serif'; ctx.textAlign='center';
+    ctx.fillStyle='#e91e8c'; ctx.fillText('Gia',cx,cy-30);
+    if (hasFlower) { ctx.font='14px serif'; ctx.fillText('🌸',cx+16,cy); }
+  }
+
+  function drawDragon(ctx, cx, cy, stunned) {
+    ctx.fillStyle='rgba(0,0,0,0.15)';
+    ctx.beginPath(); ctx.ellipse(cx,cy+20,14,4,0,0,Math.PI*2); ctx.fill();
+    const bodyColor = stunned ? '#888' : '#2e7d32';
+    const headColor = stunned ? '#aaa' : '#388e3c';
+    ctx.fillStyle=bodyColor;
+    ctx.beginPath(); ctx.moveTo(cx-10,cy+10); ctx.quadraticCurveTo(cx-28,cy+18,cx-20,cy+4); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(cx,cy+8,14,12,0,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle=stunned?'#aaa':'#1b5e20';
+    ctx.beginPath(); ctx.moveTo(cx-6,cy); ctx.quadraticCurveTo(cx-28,cy-14,cx-18,cy+6); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(cx+6,cy); ctx.quadraticCurveTo(cx+28,cy-14,cx+18,cy+6); ctx.fill();
+    ctx.fillStyle=headColor; ctx.beginPath(); ctx.arc(cx,cy-8,13,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle='#f57f17';
+    ctx.beginPath(); ctx.moveTo(cx-7,cy-17); ctx.lineTo(cx-11,cy-28); ctx.lineTo(cx-3,cy-18); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(cx+7,cy-17); ctx.lineTo(cx+11,cy-28); ctx.lineTo(cx+3,cy-18); ctx.fill();
+    ctx.fillStyle=stunned?'#ccc':'#ffeb3b';
+    ctx.beginPath(); ctx.arc(cx-5,cy-10,3,0,Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(cx+5,cy-10,3,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle='#000';
+    ctx.beginPath(); ctx.arc(cx-5,cy-10,1.5,0,Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(cx+5,cy-10,1.5,0,Math.PI*2); ctx.fill();
+    if (!stunned) { ctx.font='18px serif'; ctx.textAlign='center'; ctx.fillText('🔥',cx,cy+32); }
+    else { ctx.font='13px sans-serif'; ctx.fillStyle='#888'; ctx.textAlign='center'; ctx.fillText('dizzy...',cx,cy+32); }
+  }
+
+  function makeDraw(canvas, state) {
+    const ctx = canvas.getContext('2d');
+    return function() {
+      ctx.clearRect(0,0,canvas.width,canvas.height);
+      const wallColor='#6d4c2a', floorColor='#fef3dc', wallTop='#a07040';
+      for (let r=0;r<ROWS;r++) for (let c=0;c<COLS;c++) {
+        const x=c*TILE, y=r*TILE;
+        if (MAZE[r][c]===1) {
+          ctx.fillStyle=wallColor; ctx.fillRect(x,y,TILE,TILE);
+          ctx.fillStyle=wallTop; ctx.fillRect(x,y,TILE,7);
+          ctx.strokeStyle='#c49a6c'; ctx.lineWidth=0.5;
+          ctx.strokeRect(x+2,y+10,TILE-4,TILE-14);
+        } else {
+          ctx.fillStyle=floorColor; ctx.fillRect(x,y,TILE,TILE);
+          ctx.strokeStyle='rgba(0,0,0,0.04)'; ctx.lineWidth=1;
+          ctx.strokeRect(x,y,TILE,TILE);
+        }
+      }
+      const ex=EXIT.c*TILE, ey=EXIT.r*TILE;
+      ctx.fillStyle='#388e3c'; ctx.fillRect(ex+8,ey+6,TILE-16,TILE-6);
+      ctx.fillStyle='#1b5e20'; ctx.fillRect(ex+8,ey+6,TILE-16,9);
+      ctx.fillStyle='#c8e6c9'; ctx.fillRect(ex+19,ey+26,10,18);
+      ctx.fillStyle='#fff'; ctx.font='bold 9px sans-serif'; ctx.textAlign='center';
+      ctx.fillText('EXIT',ex+TILE/2,ey+20);
+      if (!state.hasFlower) { ctx.font='28px serif'; ctx.textAlign='center'; ctx.fillText('🌸',FLOWER_POS.c*TILE+TILE/2,FLOWER_POS.r*TILE+TILE/2+10); }
+      drawDragon(ctx, state.dragon.c*TILE+TILE/2, state.dragon.r*TILE+TILE/2, state.stunTimer>0);
+      drawGia(ctx, state.gia.c*TILE+TILE/2, state.gia.r*TILE+TILE/2, state.hasFlower);
+      if (state.won) {
+        ctx.fillStyle='rgba(0,0,0,0.6)'; ctx.fillRect(0,0,canvas.width,canvas.height);
+        ctx.textAlign='center'; ctx.fillStyle='#fff';
+        ctx.font='bold 26px sans-serif'; ctx.fillText('You did it, Gia!', canvas.width/2, canvas.height/2 - 20);
+        ctx.font='22px sans-serif'; ctx.fillText('A birthday queen! 🌸🌈⭐', canvas.width/2, canvas.height/2 + 18);
+      } else if (state.lost) {
+        ctx.fillStyle='rgba(0,0,0,0.6)'; ctx.fillRect(0,0,canvas.width,canvas.height);
+        ctx.font='bold 34px sans-serif'; ctx.textAlign='center'; ctx.fillStyle='#fff';
+        ctx.fillText('🐉 Dragon got Gia!', canvas.width/2, canvas.height/2 - 10);
+        ctx.font='20px sans-serif'; ctx.fillText('Try again!', canvas.width/2, canvas.height/2 + 30);
+      }
+    };
+  }
+
+  LEVELS.forEach((level, idx) => {
+    const block = document.createElement('div');
+    block.className = 'level-block';
+
+    const title = document.createElement('div');
+    title.className = 'level-title';
+    title.style.color = level.color;
+    title.textContent = 'Level: ' + level.label;
+
+    const msg = document.createElement('div');
+    msg.className = 'status-msg';
+    msg.textContent = ' ';
+
+    const hud = document.createElement('div');
+    hud.className = 'hud';
+    hud.style.visibility = 'hidden';
+    const flowerSpan = document.createElement('span');
+    flowerSpan.innerHTML = 'Flower: <span>❌</span>';
+    const livesSpan = document.createElement('span');
+    livesSpan.innerHTML = 'Lives: <span>❤️❤️❤️</span>';
+    hud.appendChild(flowerSpan); hud.appendChild(livesSpan);
+    const flowerEl = flowerSpan.querySelector('span');
+    const livesEl = livesSpan.querySelector('span');
+
+    const canvas = document.createElement('canvas');
+    canvas.width = 504; canvas.height = 504;
+    canvas.setAttribute('tabindex', '0');
+    canvas.style.touchAction = 'none';
+    canvas.style.display = 'none';
+
+    const startOverlay = document.createElement('div');
+    startOverlay.className = 'start-overlay';
+    const startEmoji = document.createElement('div');
+    startEmoji.style.cssText = 'font-size:52px;';
+    startEmoji.textContent = '🌸🐉';
+    const startLabel = document.createElement('div');
+    startLabel.style.cssText = 'font-size:15px;color:#888;text-align:center;padding:0 1rem;';
+    startLabel.textContent = 'Collect the flower, then escape before the dragon gets you!';
+    const startBtn2 = document.createElement('button');
+    startBtn2.className = 'start-btn';
+    startBtn2.textContent = 'Ready? 🌸';
+    startOverlay.appendChild(startEmoji);
+    startOverlay.appendChild(startLabel);
+    startOverlay.appendChild(startBtn2);
+
+    const hint = document.createElement('div');
+    hint.className = 'controls-hint';
+    hint.textContent = 'Arrow keys or WASD · Swipe on mobile';
+    hint.style.display = 'none';
+
+    const btn = document.createElement('button');
+    btn.className = 'restart-btn';
+    btn.textContent = 'Play again';
+
+    if (idx > 0) { const div = document.createElement('div'); div.className = 'divider'; wrap.appendChild(div); }
+    block.appendChild(title); block.appendChild(msg); block.appendChild(hud);
+    block.appendChild(startOverlay); block.appendChild(canvas); block.appendChild(hint); block.appendChild(btn);
+    wrap.appendChild(block);
+
+    let state = {gia:{c:1,r:1},dragon:{c:1,r:7},hasFlower:false,lives:3,won:false,lost:false,stunTimer:0,moveQueue:[]};
+    let dragonCounter = 0;
+    const draw = makeDraw(canvas, state);
+
+    function startGame() {
+      startOverlay.style.display = 'none';
+      canvas.style.display = 'block';
+      hint.style.display = '';
+      hud.style.visibility = 'visible';
+      msg.textContent = 'Help Gia collect the flower 🌸 then find the door!';
+      canvas.focus();
+      requestAnimationFrame(loop);
+    }
+
+    function reset() {
+      state.gia={c:1,r:1}; state.dragon={c:1,r:7}; state.hasFlower=false;
+      state.lives=3; state.won=false; state.lost=false; state.stunTimer=0; state.moveQueue=[];
+      flowerEl.textContent='❌'; livesEl.textContent='❤️❤️❤️';
+      msg.textContent='Help Gia collect the flower 🌸 then find the door!';
+      btn.style.display='none'; dragonCounter=0;
+    }
+
+    function loop() {
+      if (state.won||state.lost) return;
+      if (state.moveQueue.length) {
+        const {dc,dr}=state.moveQueue.shift();
+        const nc=state.gia.c+dc, nr=state.gia.r+dr;
+        if (!isWall(nc,nr)) { state.gia.c=nc; state.gia.r=nr; }
+      }
+      if (state.stunTimer>0) { state.stunTimer--; }
+      else {
+        dragonCounter++;
+        if (dragonCounter>=level.speed) {
+          dragonCounter=0;
+          const path=bfs(state.dragon,state.gia);
+          if (path.length) { const nc=state.dragon.c+path[0].dc, nr=state.dragon.r+path[0].dr; if(!isWall(nc,nr)){state.dragon.c=nc;state.dragon.r=nr;} }
+        }
+      }
+      if (!state.hasFlower&&state.gia.c===FLOWER_POS.c&&state.gia.r===FLOWER_POS.r) {
+        state.hasFlower=true; msg.textContent='Gia got the flower! Now find the green door! 🚪'; flowerEl.textContent='🌸';
+      }
+      if (state.hasFlower&&state.gia.c===EXIT.c&&state.gia.r===EXIT.r) {
+        state.won=true; msg.textContent='You did it, Gia! A birthday queen! 🌸🌈⭐'; btn.style.display=''; draw(); return;
+      }
+      if (state.dragon.c===state.gia.c&&state.dragon.r===state.gia.r) {
+        state.lives--;
+        livesEl.textContent=['❤️❤️❤️','❤️❤️','❤️','💔'][Math.max(0,3-state.lives)];
+        if (state.lives<=0) { state.lost=true; msg.textContent='Oh no! The dragon got Gia! 🐉 Try again?'; btn.style.display=''; draw(); return; }
+        else { state.gia={c:1,r:1}; state.dragon={c:1,r:7}; state.stunTimer=40; msg.textContent='Ouch! Keep going, Gia! 🏃'; }
+      }
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    canvas.addEventListener('keydown', (e) => {
+      if (state.won||state.lost) return;
+      const map={ArrowUp:{dc:0,dr:-1},ArrowDown:{dc:0,dr:1},ArrowLeft:{dc:-1,dr:0},ArrowRight:{dc:1,dr:0},w:{dc:0,dr:-1},s:{dc:0,dr:1},a:{dc:-1,dr:0},d:{dc:1,dr:0}};
+      if (map[e.key]) { e.preventDefault(); if (state.moveQueue.length<2) state.moveQueue.push(map[e.key]); }
+    });
+
+    let tx=null, ty=null;
+    canvas.addEventListener('touchstart',(e)=>{e.preventDefault();tx=e.touches[0].clientX;ty=e.touches[0].clientY;},{passive:false});
+    canvas.addEventListener('touchend',(e)=>{
+      e.preventDefault();
+      if(tx===null)return;
+      const dx=e.changedTouches[0].clientX-tx, dy=e.changedTouches[0].clientY-ty;
+      if(Math.abs(dx)>Math.abs(dy)) state.moveQueue.push(dx>0?{dc:1,dr:0}:{dc:-1,dr:0});
+      else state.moveQueue.push(dy>0?{dc:0,dr:1}:{dc:0,dr:-1});
+      tx=null;
+    },{passive:false});
+
+    startBtn2.addEventListener('click', startGame);
+    btn.addEventListener('click',()=>{ reset(); requestAnimationFrame(loop); });
+  });
+})();
+</script>
+</body>
+</html>
